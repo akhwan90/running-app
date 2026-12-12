@@ -19,6 +19,8 @@ export const useRunStore = defineStore('run', () => {
   let timerId = null
   let wakeLock = null
   let lastValidAltitude = null
+  let accumulatedDurationMs = 0
+  let lastResumeAt = null
 
   const pendingSyncCount = computed(
     () => activities.value.filter((a) => a.syncStatus === 'pending').length
@@ -44,8 +46,11 @@ export const useRunStore = defineStore('run', () => {
 
   async function requestWakeLock() {
     try {
-      if ('wakeLock' in navigator) {
+      if ('wakeLock' in navigator && (!wakeLock || wakeLock.released)) {
         wakeLock = await navigator.wakeLock.request('screen')
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null
+        })
       }
     } catch {
       // Abaikan jika browser menolak wake lock
@@ -59,11 +64,25 @@ export const useRunStore = defineStore('run', () => {
     }
   }
 
+  function syncDuration() {
+    const activeMs = !isPaused.value && lastResumeAt !== null ? Date.now() - lastResumeAt : 0
+    durationSeconds.value = Math.floor((accumulatedDurationMs + activeMs) / 1000)
+  }
+
+  function handleVisibilityChange() {
+    if (document.visibilityState === 'visible' && isTracking.value) {
+      syncDuration()
+      if (!isPaused.value) {
+        requestWakeLock()
+      }
+    }
+  }
+
   function startTimer() {
     if (timerId) clearInterval(timerId)
     timerId = setInterval(() => {
       if (!isPaused.value) {
-        durationSeconds.value += 1
+        syncDuration()
       }
     }, 1000)
   }
@@ -153,23 +172,38 @@ export const useRunStore = defineStore('run', () => {
     durationSeconds.value = 0
     elevationGainMeters.value = 0
     lastValidAltitude = null
+    accumulatedDurationMs = 0
+    lastResumeAt = startedAt
     isTracking.value = true
     isPaused.value = false
 
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     await requestWakeLock()
     startTimer()
     startGpsWatch()
   }
 
   function pauseRun() {
+    if (isPaused.value) return
+    if (lastResumeAt !== null) {
+      accumulatedDurationMs += Date.now() - lastResumeAt
+      lastResumeAt = null
+    }
     isPaused.value = true
+    syncDuration()
   }
 
   function resumeRun() {
+    if (!isPaused.value) return
+    lastResumeAt = Date.now()
     isPaused.value = false
+    syncDuration()
+    requestWakeLock()
   }
 
   async function finishRun() {
+    syncDuration()
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
     if (watchId !== null) {
       navigator.geolocation.clearWatch(watchId)
       watchId = null
@@ -194,6 +228,8 @@ export const useRunStore = defineStore('run', () => {
     isTracking.value = false
     isPaused.value = false
     currentActivityId.value = null
+    accumulatedDurationMs = 0
+    lastResumeAt = null
     await loadActivities()
   }
 
