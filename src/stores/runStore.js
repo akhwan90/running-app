@@ -207,8 +207,19 @@ export const useRunStore = defineStore('run', () => {
     await loadActivities()
   }
 
+  async function updateActivityTitle(id, newTitle) {
+    const trimmed = newTitle.trim()
+    if (!trimmed) return
+    await db.activities.update(id, { title: trimmed })
+    await loadActivities()
+  }
+
+  async function getActivityPoints(activityId) {
+    return await db.trackPoints.where('activityId').equals(activityId).sortBy('timestamp')
+  }
+
   async function exportActivityGPX(activity) {
-    const pts = await db.trackPoints.where('activityId').equals(activity.id).sortBy('timestamp')
+    const pts = await getActivityPoints(activity.id)
     const gpxContent = generateGPX(activity, pts)
     const blob = new Blob([gpxContent], { type: 'application/gpx+xml' })
     const url = URL.createObjectURL(blob)
@@ -238,6 +249,8 @@ export const useRunStore = defineStore('run', () => {
     finishRun,
     syncPendingActivities,
     deleteActivity,
+    updateActivityTitle,
+    getActivityPoints,
     exportActivityGPX,
   }
 })
