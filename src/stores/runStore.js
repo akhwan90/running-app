@@ -78,8 +78,8 @@ export const useRunStore = defineStore('run', () => {
       async (pos) => {
         if (isPaused.value || !currentActivityId.value) return
         const { latitude, longitude, altitude, accuracy } = pos.coords
-        // Filter titik dengan akurasi sangat buruk (> 50m)
-        if (accuracy && accuracy > 50) return
+        // Filter titik dengan akurasi buruk (> 30m)
+        if (accuracy && accuracy > 30) return
 
         const point = {
           activityId: currentActivityId.value,
@@ -94,6 +94,13 @@ export const useRunStore = defineStore('run', () => {
         if (prev) {
           const delta = haversineDistance(prev.lat, prev.lng, point.lat, point.lng)
           if (delta < 2) return // Abaikan jitter < 2 meter
+
+          const timeDeltaSec = (point.timestamp - prev.timestamp) / 1000
+          if (timeDeltaSec > 0 && delta / timeDeltaSec > 15) {
+            return // Abaikan lonjakan GPS tidak wajar (> 15 m/s / 54 km/jam)
+          }
+          if (timeDeltaSec <= 0 && delta > 50) return
+
           distanceMeters.value += delta
         }
 
@@ -119,7 +126,7 @@ export const useRunStore = defineStore('run', () => {
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 2000,
+        maximumAge: 0,
         timeout: 10000,
       }
     )
